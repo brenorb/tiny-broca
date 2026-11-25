@@ -68,7 +68,7 @@ def main():
         for voice, name in enumerate(model.config.speakers):
             tokens, stress = torch.tensor([phones.ids]), torch.tensor([phones.stress])
             reference, lengths, details = model.synthesize(tokens, stress, torch.tensor([len(phones)]), torch.tensor([voice]),
-                                                           unvoiced_noise=switched)
+                                                           voiced_vowels=getattr(model, "voiced_vowels", True), unvoiced_noise=switched)
             reference = reference[0, :int(lengths[0])].numpy()
             stream = torch.Generator().manual_seed(0)       # the streams synthesize draws for seed 0
             noises = [torch.randn(len(reference), generator=stream)[None] for _ in names]
@@ -108,7 +108,7 @@ def main():
             torch_times = []
             for run in range(25):
                 start = time.perf_counter()
-                model.synthesize(tokens, stress, torch.tensor([len(phones)]), torch.tensor([voice]), unvoiced_noise=switched)
+                model.synthesize(tokens, stress, torch.tensor([len(phones)]), torch.tensor([voice]), voiced_vowels=getattr(model, "voiced_vowels", True), unvoiced_noise=switched)
                 if run >= 5:
                     torch_times.append(time.perf_counter() - start)
             seconds = audio.shape[1] / rate

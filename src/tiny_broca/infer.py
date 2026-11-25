@@ -22,6 +22,7 @@ def load_model(path, device="cpu", check_frontend=True):
     # before v1) and the mixed voiced excitation it is released with (from v1.2).
     synthesis = state.get("synthesis", {})
     model.unvoiced_noise = bool(synthesis.get("unvoiced_noise", False))
+    model.voiced_vowels = bool(synthesis.get("voiced_vowels", True))
     if synthesis.get("voiced_noise_band"):
         model.vocoder.mix_excitation(tuple(synthesis["voiced_noise_band"]), float(synthesis.get("pulse_dispersion", 0.0)))
     return model.to(device).eval()
@@ -51,7 +52,8 @@ def speak(model, text, voice, speed=1.0, pitch_shift=0.0, seed=0, pitch_range=1.
     stress = torch.tensor([phones.stress], device=device)
     speaker = torch.tensor([model.config.speakers.index(voice)], device=device)
     audio, lengths, details = model.synthesize(tokens, stress, torch.tensor([len(phones)], device=device), speaker, speed, pitch_shift, seed,
-                                               pitch_range, unvoiced_noise=getattr(model, "unvoiced_noise", False))
+                                               pitch_range, voiced_vowels=getattr(model, "voiced_vowels", True),
+                                               unvoiced_noise=getattr(model, "unvoiced_noise", False))
     if not torch.isfinite(audio).all():
         raise RuntimeError("model produced non-finite audio")
     return audio[0, :int(lengths[0])].cpu(), phones, details

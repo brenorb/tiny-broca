@@ -1,0 +1,76 @@
+# v2: Zonos voices, isolated pilot
+
+Status: development experiment, not a published v2 release. Existing release
+tags, weights, references and data are immutable. Development branch:
+`v2-zonos-voices` (base `99f8771`).
+
+## Approved source profiles
+
+| Student label | Audition ID | Native source embedding | Controls |
+|---|---|---|---|
+| F1 | ZN05 | Leonor_pt_F_1 | age -0.5, husky 2.0, conversational 0.7 |
+| M1 | ZN06 | Thiago_pt_M_1 | age 1.5, raspy 2.0, soft 1.0 |
+
+The user selected these profiles after short and extended auditions. ZN03 was
+perceived as masculine and is not the selected female voice. A source embedding
+label does not establish the gender or accent of the generated waveform.
+
+Teacher: `Zyphra/ZONOS3-Mini`, revision
+`2921b8821772b0bd10a04456863d21abf9d2f283` (Apache-2.0 according to the pinned
+model card). Official MLX runtime revision
+`a50e14117d99181ba7f28047b451ba03ba1a09a9`; PTQ backbone, `keep2_plain`
+decoder, embedding conditioning. `voices.json` includes hashes of all weights
+and embeddings. These are the same settings auditioned, not an untested
+replacement runtime. Full decoder and raw-reference conditioning remain
+separate experiments, not claims about the current samples.
+
+The teacher generates directly from the approved embeddings and controls.
+No synthetic audition waveform is used as a new cloning reference. Teacher
+normalization is disabled; the existing tiny-broca frontend produces and stores
+the spoken form explicitly. Written and spoken forms are both retained.
+
+## Pilot data and admission
+
+`pilot-texts.jsonl` contains 64 hand-reviewed sentences in eight categories.
+Each category assigns six to train, one to validation, and one to test. Both
+voices read each text in the same split: 96 train, 16 validation, 16 test clips
+before content QC. Identical text cannot cross splits.
+
+`scripts/v2_generate_zonos.py` checks hashes, takes an exclusive generation
+lock, commits a resumable journal, validates finite/non-silent audio and
+duration, and retains stable text-plus-speaker IDs. It explicitly resamples
+44.1 kHz to 24 kHz, applies global gain toward -22 dBFS with a .94 peak ceiling,
+and stores PCM24 FLAC. No equalization, time stretching, or per-sample clipping.
+
+ASR transcriptions are reviewed for content, including complete amounts and
+dates. ASR and alignment admission do not certify accent, pleasantness, or the
+absence of metallic timbre. Do not mask numbers to improve error rates.
+
+## Training isolation
+
+`--transfer-new-voices` starts a new step counter and schedule at zero. It
+retains shared encoder/prosody/acoustic weights from a recorded training
+checkpoint, but resets speaker embeddings, waveform/mel heads, optimizers and
+critics. The source step and checkpoint hash remain in `recipe.json`. This is
+transfer learning, not a claim of a new from-scratch model. `--resume` preserves
+the exact recipe and state after this initialization.
+
+The pilot compares recorded voicing with the legacy vowel-forcing assumption.
+When recorded voicing is used, its inference policy is saved in the checkpoint
+and respected by both PyTorch and the ONNX wrapper. Defaults preserve legacy
+checkpoint behavior.
+
+`--voiced-noise-band 3500 5000 --pulse-dispersion .0015` makes training and
+inference use the same mixed excitation. The kernels add no learned inference
+parameters. This differs from applying mixed excitation only after training.
+The compact source-filter model remains 4,533,835 parameters.
+
+Before a full corpus, compare direct teacher audio, per-utterance fitted
+source-filter controls, a neural analysis/synthesis control, and the pilot
+student on held-out sentences. Per-utterance fitted controls are diagnostics,
+not a usable TTS model or a mathematically exact inverse. Vocos is a separate
+pretrained control (13.5M additional parameters), not silently included in the
+tiny model. Spectral loss improvements do not establish a perceptual fix.
+
+No remote publication is part of this pilot. A concrete candidate, manifest,
+evaluation, demo and listening samples must precede publication approval.

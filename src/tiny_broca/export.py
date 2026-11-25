@@ -209,7 +209,8 @@ class Exportable(nn.Module):
         prosody_hidden = m.prosody_stack(expanded, frame_mask)
         prosody = m.prosody_head(prosody_hidden)
         vowel = m.vowel_tokens[tokens].gather(1, index)
-        voicing = torch.where(vowel, prosody[..., 1].clamp_min(2.0), prosody[..., 1])
+        voicing = (torch.where(vowel, prosody[..., 1].clamp_min(2.0), prosody[..., 1])
+                   if getattr(m, "voiced_vowels", True) else prosody[..., 1])
         voiced = (voicing > 0).to(prosody.dtype)
         mean = (prosody[..., 0] * voiced).sum(1, keepdim=True) / voiced.sum(1, keepdim=True).clamp_min(1)
         pitch = mean + (prosody[..., 0] - mean) * pitch_range

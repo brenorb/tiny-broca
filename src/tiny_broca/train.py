@@ -7,6 +7,7 @@ downloads and no infrastructure management happen here.
 """
 
 import argparse
+import hashlib
 from collections import defaultdict
 import json
 import math
@@ -207,6 +208,19 @@ def load_compatible(module, state):
     return report
 
 
+def transfer_new_voices(system, state):
+    """Transfer shared linguistic/acoustic weights, keeping new identity heads.
+
+    This does not load optimizers, critics, or step counters. The caller starts
+    a new schedule at zero and records the source checkpoint separately.
+    """
+    prefixes = ("model.voices.", "model.frame_voices.", "model.vocoder.", "mel_head.")
+    shared = {k: v for k, v in state["system"].items() if not k.startswith(prefixes)}
+    report = load_compatible(system, shared)
+    report["reset_prefixes"] = list(prefixes)
+    return report
+
+
 def balanced_indices(dataset, limit):
     """Stable round-robin over voices, independent of manifest order."""
     groups = defaultdict(list)
@@ -304,6 +318,8 @@ def main():
     parser.add_argument("--resume", type=Path, help="Continue the same run exactly (same recipe, data and configuration)")
     parser.add_argument("--init-from", type=Path, help="Start a NEW run from another run's checkpoint with a changed recipe: "
                         "weights, step counter and already-trained critics are taken over; the data order starts fresh")
+    parser.add_argument("--transfer-new-voices", type=Path, help="Start at step zero from shared weights of a training checkpoint; "
+                        "reset speaker embeddings, waveform/mel heads, critics and optimizer state for new voices")
     parser.add_argument("--new-data", action="store_true", help="With --init-from: the checkpoint comes from a different annotation "
                         "run or front end (same symbol inventory)")
     parser.add_argument("--stop-file", type=Path, help="Save and exit after a step when this file appears")
@@ -311,6 +327,9 @@ def main():
                         "without marking vowel frames voiced")
     parser.add_argument("--switched-excitation", action="store_true", help="Excite the harmonic branch with noise instead "
                         "of pulses in unvoiced frames (recorded voicing in training, predicted at inference)")
+    parser.add_argument("--voiced-noise-band", type=float, nargs=2, metavar=("LOW_HZ", "HIGH_HZ"),
+                        help="Use the same mixed voiced excitation during training and inference")
+    parser.add_argument("--pulse-dispersion", type=float, default=0.0)
     parser.add_argument("--no-preload", action="store_true", help="Load feature files lazily instead of before the first step")
     args = parser.parse_args()
     if min(args.steps, args.batch_frames, args.max_batch, args.save_every, args.keep_every, args.log_every, args.crops, args.gan_ramp) < 1:
@@ -319,8 +338,8 @@ def main():
         parser.error("time cap, learning rate and half life must be positive; teacher_final in [0, 1]")
     if set(args.weights) - set(WEIGHTS) or min(args.gan_ratio, args.feature_matching, args.gan_scale_max) < 0:
         parser.error(f"--weights may only override {sorted(WEIGHTS)}; GAN settings must be non-negative")
-    if args.resume and args.init_from:
-        parser.error("--init-from starts a new run; --resume continues one")
+    if sum(bool(x) for x in (args.resume, args.init_from, args.transfer_new_voices)) > 1:
+        parser.error("--resume, --init-from and --transfer-new-voices are mutually exclusive")
 
     # The budget file is re-read while training so a deliberate extension (or cut) takes effect.
     budget = {"deadline": math.inf, "checked": time.time()}
@@ -338,6 +357,10 @@ def main():
     if time.time() >= deadline():
         raise SystemExit("the cloud budget deadline has passed (or is too close); not starting")
     c = Config.from_dict(json.loads(args.config.read_text())) if args.config else Config()
+    if args.voiced_noise_band and not 0 < args.voiced_noise_band[0] < args.voiced_noise_band[1] < c.sample_rate / 2:
+        parser.error("voiced noise crossover must satisfy 0 < low < high < Nyquist")
+    if args.pulse_dispersion < 0 or (args.pulse_dispersion and not args.voiced_noise_band):
+        parser.error("pulse dispersion must be nonnegative and requires a voiced noise band")
     torch.manual_seed(args.seed)
     torch.backends.cuda.matmul.allow_tf32 = True
     torch.backends.cudnn.allow_tf32 = True
@@ -369,6 +392,10 @@ def main():
     if args.switched_excitation:
         recipe["switched_excitation"] = True
     system.switched_excitation = args.switched_excitation
+    if args.voiced_noise_band:
+        system.model.vocoder.mix_excitation(tuple(args.voiced_noise_band), args.pulse_dispersion)
+        recipe["voiced_noise_band"] = args.voiced_noise_band
+        recipe["pulse_dispersion"] = args.pulse_dispersion
     recipe["weights"] = {**WEIGHTS, **{key: float(value) for key, value in args.weights.items()}}
     recipe["branched_from"] = None
     step = 0
@@ -385,6 +412,8 @@ def main():
         state = torch.load(args.resume, map_location=args.device, weights_only=True)
         compatible(state, "resumed")
         recipe["branched_from"] = state["recipe"].get("branched_from")
+        if state["recipe"].get("transferred_from"):
+            recipe["transferred_from"] = state["recipe"]["transferred_from"]
         if state["datasets"] != fingerprints or state["recipe"] != recipe:
             raise ValueError("resume recipe or dataset mismatch (use --init-from to branch a new run with a changed recipe)")
         system.load_state_dict(state["system"])
@@ -416,6 +445,14 @@ def main():
         recipe["branched_from"] = {"step": step, "recipe": state["recipe"], "datasets": state["datasets"], "loaded": loaded}
         if args.new_data:
             recipe["branched_from"].update(frontend=state["frontend"], annotation=state["annotation"])
+    elif args.transfer_new_voices:
+        state = torch.load(args.transfer_new_voices, map_location=args.device, weights_only=True)
+        compatible(state, "transferred", same_data=False)
+        report = transfer_new_voices(system, state)
+        recipe["transferred_from"] = {
+            "path": str(args.transfer_new_voices.resolve()), "source_step": state["step"],
+            "sha256": hashlib.sha256(args.transfer_new_voices.read_bytes()).hexdigest(),
+            "loaded": report, "new_step": 0, "optimizer_reset": True, "critics_reset": True}
     if step >= args.steps:
         raise ValueError("checkpoint already reached requested total steps")
     args.output.mkdir(parents=True, exist_ok=True)
@@ -461,7 +498,9 @@ def main():
                 state = snapshot()
                 atomic_save(state, args.output / "last.pt")
                 export_model(system.model, args.output / "inference.pt", step, train.annotation,
-                             {"unvoiced_noise": bool(args.switched_excitation)})
+                             {"unvoiced_noise": bool(args.switched_excitation), "voiced_vowels": not args.recorded_voicing,
+                              **({"voiced_noise_band": args.voiced_noise_band, "pulse_dispersion": args.pulse_dispersion}
+                                 if args.voiced_noise_band else {})})
                 if retain:
                     atomic_save(state, args.output / f"step-{step:08d}.pt")
             with (args.output / "metrics.jsonl").open("a") as stream:
