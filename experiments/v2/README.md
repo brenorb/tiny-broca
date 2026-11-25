@@ -74,3 +74,48 @@ tiny model. Spectral loss improvements do not establish a perceptual fix.
 
 No remote publication is part of this pilot. A concrete candidate, manifest,
 evaluation, demo and listening samples must precede publication approval.
+
+
+## Native neural synthesis experiment
+
+The source-filter pilot improved timbre relative to v0/v1 but remained metallic,
+more strongly in M1, according to the user. The full Vocos native-mel
+reconstruction (control D) was heard without metallic timbre. A rank 128
+projection of its hidden features (E) lost fluency and sounded chopped; it is
+rejected, even though its median pitch was preserved.
+
+The current compact prototype keeps all 512 decoder output coordinates and
+reduces the inner ConvNeXt MLPs. Its waveform decoder has 1,986,050 parameters.
+A one-acoustic-layer text/prosody/native-mel predictor has 2,938,793 parameters,
+for 4,924,843 together. The original full Vocos decoder alone has 13,531,650.
+This candidate uses transfer learning and pretrained/derived Vocos weights;
+it does not retain the v1 claim of no pretrained weights.
+
+`tiny_broca.neural_vocoder` contains the independently usable decoder and
+native feature extraction building blocks. It needs PyTorch at runtime,
+without importing Vocos, Encodec or torchaudio. The new experimental text
+checkpoint loader and training integration are still separate development
+work; legacy format 4 source-filter loading is unchanged.
+
+Native targets must be extracted directly: 100 HTK mel bins, amplitude (power 1),
+1024 FFT / 256 hop, 24 kHz, centered reflect padding and log floor 1e-7. They are not
+the old 80-bin Slaney log-power auxiliary targets. Both filterbank and analysis
+window are pinned and hashed; centered features have T+1 frames for T*256 samples.
+The model's earlier 1e-5 output clamp was an implementation mismatch and is
+corrected in a separate pilot checkpoint format. Training conditions these
+harmonic native targets on recorded pitch; inference uses predicted pitch.
+
+The real-operator inverse transform preserves the exact loaded synthesis
+window. A historical PyTorch Hann window can differ by an ULP, so the fixed
+Fourier kernels are rebuilt from the loaded values. Tests compare it against
+`torch.istft` and compare native features to a pinned official reference
+fixture made from a synthetic chirp, noise and silence. The MIT notice for
+Vocos-derived code is retained in `LICENSES/MIT-vocos.txt`.
+
+The development audit also compared all 126 admitted pilot feature files with
+the official extractor (exact match), and all 16 held-out decoder outputs
+(maximum absolute error below 1e-6). These numerical contracts do not certify
+fluency, pleasantness or the absence of metallic timbre in the complete TTS.
+The full compact student still requires listening evaluation before a full
+corpus or release is selected. Earlier versions and original auditions remain
+immutable; nothing has been published remotely.
