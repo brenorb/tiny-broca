@@ -43,6 +43,8 @@ def records(source):
 
 
 def extract(wave, config):
+    if getattr(config, "feature_kind", "legacy") != "legacy":
+        raise ValueError("native mel targets require NativeMelFeatures; legacy extraction is log-power Slaney")
     import librosa
     c = config
     if wave.ndim != 1 or not np.isfinite(wave).all() or not wave.size:

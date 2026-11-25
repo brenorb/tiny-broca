@@ -93,9 +93,11 @@ it does not retain the v1 claim of no pretrained weights.
 
 `tiny_broca.neural_vocoder` contains the independently usable decoder and
 native feature extraction building blocks. It needs PyTorch at runtime,
-without importing Vocos, Encodec or torchaudio. The new experimental text
-checkpoint loader and training integration are still separate development
-work; legacy format 4 source-filter loading is unchanged.
+without importing Vocos, Encodec or torchaudio. Experimental format 5 checkpoints load through `tiny_broca.infer` and export
+through `tiny_broca.export` with the existing six public inputs. Their synthesis
+is deterministic and does not accept `--external-noise`. Legacy format 4
+source-filter loading is unchanged. Training integration remains development
+work.
 
 Native targets must be extracted directly: 100 HTK mel bins, amplitude (power 1),
 1024 FFT / 256 hop, 24 kHz, centered reflect padding and log floor 1e-7. They are not
@@ -119,3 +121,19 @@ fluency, pleasantness or the absence of metallic timbre in the complete TTS.
 The full compact student still requires listening evaluation before a full
 corpus or release is selected. Earlier versions and original auditions remain
 immutable; nothing has been published remotely.
+
+
+Format 5 keeps the existing inference command:
+
+```bash
+python -m tiny_broca.infer --checkpoint /path/to/v2-pilot.pt \
+  --voice M1 --text "Podemos conversar depois do almoço." --output sample.wav
+python -m tiny_broca.export --checkpoint /path/to/v2-pilot.pt --output model.onnx
+```
+
+Export requires `onnx`; the validation script additionally uses `onnxruntime`.
+`scripts/v2_pack_neural.py` merges the corrected experimental acoustic checkpoint
+and an explicitly selected decoder into a new format 5 candidate. Its required
+flags are `--acoustic-checkpoint`, `--decoder-checkpoint` and `--output`.
+It rejects an existing output path rather than replacing an earlier candidate.
+The decoder upstream license and both source hashes/recipes are retained.

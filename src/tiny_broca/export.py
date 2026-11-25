@@ -227,8 +227,17 @@ def example_inputs(length=24):
     return tokens, torch.zeros_like(tokens), torch.tensor([0]), one(1.0), one(0.0), one(1.0)
 
 
+def make_exportable(model, external_noise=False):
+    from .neural_tts import NativeTinyBroca, NativeExportable
+    if isinstance(model, NativeTinyBroca):
+        if external_noise:
+            raise ValueError("native synthesis is deterministic; external noise is source-filter only")
+        return NativeExportable(model)
+    return Exportable(model, external_noise)
+
+
 def export(model, path, external_noise=False, opset=17):
-    wrapper = Exportable(model, external_noise).eval()
+    wrapper = make_exportable(model, external_noise).eval()
     inputs = example_inputs()
     names = list(INPUTS)
     axes = {"tokens": {1: "tokens"}, "stress": {1: "tokens"}, "audio": {1: "samples"}, "durations": {1: "tokens"}}
@@ -247,17 +256,23 @@ def export(model, path, external_noise=False, opset=17):
 def metadata(model, checkpoint):
     c = model.config
     state = torch.load(checkpoint, map_location="cpu", weights_only=True)
-    return {"sample_rate": c.sample_rate, "hop": c.hop, "voices": list(c.speakers), "symbols": list(SYMBOLS),
+    result = {"sample_rate": c.sample_rate, "hop": c.hop, "voices": list(c.speakers), "symbols": list(SYMBOLS),
             "max_tokens": c.max_tokens, "max_frames": c.max_frames, "step": state.get("step"), "synthesis": state.get("synthesis", {}),
             "frontend": frontend_identity().get("phonemizer", "espeak"), "frontend_fingerprint": frontend_fingerprint(),
             "inputs": list(INPUTS), "outputs": list(OUTPUTS)}
+    if state.get("format_version") == 5:
+        result.update(architecture="native-harmonic-neural", feature_kind=c.feature_kind,
+                      frontend=frontend_identity().get("name", "pt"),
+                      parameters=sum(p.numel() for p in model.parameters()),
+                      provenance=state.get("provenance", {}))
+    return result
 
 
 def main():
     parser = argparse.ArgumentParser(description="Export a tiny-broca inference checkpoint to ONNX")
     parser.add_argument("--checkpoint", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--external-noise", action="store_true", help="Take the noise signal as an input (for exact comparisons)")
+    parser.add_argument("--external-noise", action="store_true", help="Source-filter models only: take noise as an input for exact comparisons")
     parser.add_argument("--opset", type=int, default=17)
     args = parser.parse_args()
     match_frontend(args.checkpoint)

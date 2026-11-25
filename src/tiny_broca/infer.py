@@ -12,6 +12,9 @@ def load_model(path, device="cpu", check_frontend=True):
     front end (same inventory, slightly different conventions): for listening
     tests of the new phonemizer before the model is retrained on it."""
     state = torch.load(path, map_location="cpu", weights_only=True)
+    if state.get("format_version") == 5:
+        from .neural_tts import load_native_state
+        return load_native_state(state, device, check_frontend)
     if state.get("format_version") != CHECKPOINT_FORMAT:
         raise ValueError("unsupported checkpoint format: byte-token checkpoints (format 2-3) cannot be used with this code")
     if check_frontend and state["frontend"]["fingerprint"] != frontend_fingerprint():
