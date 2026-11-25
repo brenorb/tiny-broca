@@ -49,14 +49,16 @@ label the training data).
 
 ## Versions
 
-v1.1 is the current release: the v1 model with an updated front end (y read
-as i, and 131 new respellings for crypto, AI, tech and English names; see
-[docs/v1.md](docs/v1.md#v11)).
+v1.2 is the current release: the v1 model with a mixed voiced excitation
+(noise above 3.5–5 kHz and dispersed pulses), which reduces the metallic
+timbre heard on headphones; see [docs/v1.md](docs/v1.md#v12). v1.1 updated
+the front end (y read as i, and 131 new respellings for crypto, AI, tech and
+English names; see [docs/v1.md](docs/v1.md#v11)).
 
 v1 fixes what v0 read wrongly (English loanwords, symbols, money, dates,
 acronyms) and makes unvoiced sounds from noise; on the probe suite, missed
 keywords fell from 242 to 18 of 574. See [docs/v1.md](docs/v1.md). The
-releases are tagged `v1.1.1`, `v1.1`, `v1` and `v0`.
+releases are tagged `v1.2`, `v1.1.1`, `v1.1`, `v1` and `v0`.
 
 ## Usage
 
