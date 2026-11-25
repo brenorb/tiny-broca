@@ -37,6 +37,7 @@ def main() -> None:
     release = {
         "model": model,
         "step": state.get("step"),
+        "synthesis": state.get("synthesis", {}),
         "sample_rate": model["sample_rate"],
         "hop": model["hop"],
         "voices": list(model["speakers"]),
