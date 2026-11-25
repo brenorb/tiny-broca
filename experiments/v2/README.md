@@ -96,8 +96,8 @@ native feature extraction building blocks. It needs PyTorch at runtime,
 without importing Vocos, Encodec or torchaudio. Experimental format 5 checkpoints load through `tiny_broca.infer` and export
 through `tiny_broca.export` with the existing six public inputs. Their synthesis
 is deterministic and does not accept `--external-noise`. Legacy format 4
-source-filter loading is unchanged. Training integration remains development
-work.
+source-filter loading is unchanged. Versioned supervised native training is described below; v2 data and
+listening gates remain incomplete.
 
 Native targets must be extracted directly: 100 HTK mel bins, amplitude (power 1),
 1024 FFT / 256 hop, 24 kHz, centered reflect padding and log floor 1e-7. They are not
@@ -137,3 +137,81 @@ and an explicitly selected decoder into a new format 5 candidate. Its required
 flags are `--acoustic-checkpoint`, `--decoder-checkpoint` and `--output`.
 It rejects an existing output path rather than replacing an earlier candidate.
 The decoder upstream license and both source hashes/recipes are retained.
+
+## Versioned native cache and training
+
+The production-code path for the next controlled pilot is now separate from
+the legacy source-filter trainer:
+
+```bash
+python -m tiny_broca.native_data \
+  --annotations /path/to/reviewed-annotations \
+  --feature-checkpoint /path/to/pinned-vocos/pytorch_model.bin \
+  --output /path/to/new-native-targets
+
+python -m tiny_broca.train_native \
+  --annotations /path/to/reviewed-annotations \
+  --targets /path/to/new-native-targets \
+  --init-from /path/to/format5-pilot.pt \
+  --output /path/to/new-training-run --device mps --steps 2000
+
+python -m tiny_broca.train_native \
+  --annotations /path/to/reviewed-annotations \
+  --targets /path/to/new-native-targets \
+  --output /path/to/new-training-run --resume --device mps --steps 3000
+```
+
+These commands use local files. For MPS, use the same tested PyTorch build and
+set `PYTORCH_ENABLE_MPS_FALLBACK=1` when its unsupported operators require it.
+The cache requires the pinned full upstream weights with SHA256
+`97ec976ad1fd67a33ab2682d29c0ac7df85234fae875aefcc5fb215681a91b2a`.
+No Vocos/Encodec/torchaudio runtime is imported by this extraction path.
+
+The annotation reader deliberately uses the actual legacy80 feature schema
+to obtain waveforms, pitch/voicing/energy and durations. A separate
+`NativeMelFeatures` directly extracts native100 amplitude targets from those
+waveforms, including their final centered endpoint. The model never trains
+against the legacy80 mel tensor. Cache files and their source feature files
+are hashed; changed annotation manifests, analysis implementation, pinned
+features or committed tensors prevent resumption. An exclusive lock and
+durable JSONL records recover a torn final journal entry.
+
+The format5 trainer freezes the explicitly selected neural decoder. Its
+2,938,793 text/prosody/native-mel parameters are optimized against recorded
+prosody, with the corrected continuous harmonic prior and 1e-7 log floor.
+Validation reports both recorded and predicted conditioning, using all
+validation rows; no final-test data enters optimization or model selection.
+This stage has no waveform GAN loss and does not update decoder weights.
+`model-best.pt` is inference-ready format5; `last.pt` and `best.pt` also retain
+optimizer, sampler and random states for exact training resumption.
+
+`--init-from` is a new optimization run for these same voice identities. It
+does not reset their already selected embeddings. It records the exact
+parent checkpoint hash and starts a fresh optimizer/sampler at step zero.
+`--resume` requires an unchanged recipe, model/code, input hashes, device and
+schedule, restoring all saved state. `--steps` and `--max-seconds` are run
+limits; increasing total steps does not reset the learning-rate schedule.
+Validation at probabilities zero/one consumes no random draws, so stopping
+for evaluation cannot perturb the following training dropout sequence.
+
+The old candidate and auditioned decoder are immutable. A new training run
+does not replace either. Quantitative parity, content transcription and
+alignment admission remain distinct from user approval of timbre/fluency.
+
+## Broader pilot text review
+
+`expanded-pilot-texts.jsonl` has 128 additional texts:112 train and16
+validation, with both approved voices reading each. It is a bounded data
+experiment, not the full v2 corpus. All written/spoken pairs were read before
+generation. Eighty-four came from the earlier text plan;44 are newly curated
+natural Brazilian conversational sentences, replacing the entire proposed
+Common Voice subset after its draft included awkward translations and
+fragments. The old draft remains in the development workspace.
+
+The 7,739-text full-corpus plan must not be blindly generated: its3,243
+Common Voice candidates were inventoried but have not all passed linguistic
+review. No old audio is reused. Raw independent ASR transcripts of generated
+audio must be read directly, including complete amounts and dates; no new
+automatic content normalizer/WER checker is part of this pipeline. Uncertain
+utterances stay out of training until resolved. The broader pilot has no new
+final-test split; an independent final evaluation is still required.
