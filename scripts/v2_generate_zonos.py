@@ -2,7 +2,8 @@
 
 No playback or training. Inputs already contain written and spoken forms.
 """
-import argparse,os,sys,json,time,hashlib,fcntl
+import argparse,os,sys,json,time,hashlib,fcntl,subprocess
+from importlib.metadata import version
 from pathlib import Path
 os.environ['HF_HUB_OFFLINE']='1';os.environ['TOKENIZERS_PARALLELISM']='false'
 
@@ -21,6 +22,11 @@ def main():
  from zonos3_mlx.scheduler import Scheduler
  from zonos3.tts.plan import Speaker
  config=json.loads(args.voices.read_text());voices=config['voices']
+ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
+ from tiny_broca.journal import recover
+ runtime_revision=subprocess.check_output(['git','-C',str(args.runtime),'rev-parse','HEAD'],text=True).strip()
+ assert all(v['runtime_revision']==runtime_revision for v in voices.values()),'Runtime revision differs from approved profiles'
+ packages={name:version(name) for name in ['torch','mlx','numpy','soundfile','gguf','transformers','tokenizers']}
  identity={'voices_sha256':sha(args.voices),'texts_sha256':sha(args.texts),'output_rate':24000,'gain_policy':'rms -22dBFS, peak .94, global gain only','script_sha256':sha(__file__)}
  for p,info in next(iter(voices.values()))['weights'].items():
   assert sha(args.weights/p)==info['sha256'],'Teacher weight changed: '+p
@@ -29,10 +35,8 @@ def main():
  atomic(state,{'identity':identity,'complete':False,'voices':voices})
  done={}
  journal=args.output/'generated.jsonl'
- if journal.exists():
-  for line in journal.read_text().split('\n'):
-   if line:
-    r=json.loads(line);assert sha(args.output/r['audio'])==r['audio_sha256'],'Committed WAV changed';done[r['id']]=r
+ for r in recover(journal):
+  assert sha(args.output/r['audio'])==r['audio_sha256'],'Committed WAV changed';done[r['id']]=r
  torch.set_num_threads(4)
  engine=Engine.load(args.weights/'backbone-ptq.gguf',zac=[str(args.weights/'zac-keep2.gguf')],max_frames=850)
  scheduler=Scheduler(engine,batch=1);scheduler.start(warmup=False)
@@ -57,7 +61,7 @@ def main():
      gain=min(10**(-22/20)/rms,.94/max(peak,1e-9));a*=gain
      rel=Path('audio')/(cid+'.flac');p=args.output/rel;p.parent.mkdir(exist_ok=True)
      sf.write(p,a,24000,subtype='PCM_24')
-     r={**text,'id':cid,'text_id':text['id'],'voice':label,'candidate':v['candidate'],'audio':str(rel),'text':text['spoken_form'],'written_form':text['text'],'request':req,'actual_seed':result.seed,'seconds':len(a)/24000,'generation_seconds':time.time()-t,'gain':gain,'audio_sha256':sha(p),'teacher_model':config['teacher'],'teacher_revision':v['hf_revision'],'source_license':'Apache-2.0 (teacher card)','teacher_mode':'direct embedding; no clone of clone'}
+     r={**text,'id':cid,'text_id':text['id'],'voice':label,'candidate':v['candidate'],'audio':str(rel),'text':text['spoken_form'],'written_form':text['text'],'request':req,'actual_seed':result.seed,'seconds':len(a)/24000,'generation_seconds':time.time()-t,'gain':gain,'audio_sha256':sha(p),'teacher_model':config['teacher'],'teacher_revision':v['hf_revision'],'source_license':text.get('text_source_license','project-own'),'teacher_model_license':'Apache-2.0 (pinned teacher card)','runtime_revision':runtime_revision,'runtime_packages':packages,'teacher_mode':'direct embedding; no clone of clone'}
      stream.write(json.dumps(r,ensure_ascii=False)+'\n');stream.flush();os.fsync(stream.fileno());done[cid]=r
      print(json.dumps({'generated':len(done),'total':2*len(texts),'id':cid,'seconds':r['seconds']}),flush=True)
  finally:scheduler.stop()
