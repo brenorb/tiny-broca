@@ -4,7 +4,8 @@
 
 ``--onnx`` is an export made with ``--external-noise`` so the audio can be
 compared sample by sample. ``--release`` is the normal export; it is timed and
-its audio is written for listening.
+its audio is written for listening. Both sides use the checkpoint's synthesis
+settings (switched and mixed excitation).
 """
 
 import argparse
@@ -59,21 +60,27 @@ def main():
     exact = session(args.onnx, args.threads)
     args.output.mkdir(parents=True, exist_ok=True)
     rate, hop = model.config.sample_rate, model.config.hop
+    switched = getattr(model, "unvoiced_noise", False)
+    names = ("noise", "voiced_noise") if model.vocoder.excitation is not None else ("noise",)
     rows = []
     for number, text in enumerate(SENTENCES):
         phones = phonemize(text)
         for voice, name in enumerate(model.config.speakers):
             tokens, stress = torch.tensor([phones.ids]), torch.tensor([phones.stress])
-            reference, lengths, details = model.synthesize(tokens, stress, torch.tensor([len(phones)]), torch.tensor([voice]))
+            reference, lengths, details = model.synthesize(tokens, stress, torch.tensor([len(phones)]), torch.tensor([voice]),
+                                                           unvoiced_noise=switched)
             reference = reference[0, :int(lengths[0])].numpy()
-            noise = torch.randn(len(reference), generator=torch.Generator().manual_seed(0))[None]
+            stream = torch.Generator().manual_seed(0)       # the streams synthesize draws for seed 0
+            noises = [torch.randn(len(reference), generator=stream)[None] for _ in names]
             one = lambda value: torch.tensor([value])
             with torch.no_grad():
-                rewritten, durations = wrapper(tokens, stress, torch.tensor([voice]), one(1.0), one(0.0), one(1.0), noise)
+                rewritten, durations = wrapper(tokens, stress, torch.tensor([voice]), one(1.0), one(0.0), one(1.0), *noises)
             feed = feeds(phones, voice)
-            padded = np.zeros((1, hop * model.config.max_frames), dtype=np.float32)
-            padded[0, :noise.shape[1]] = noise[0].numpy()
-            exported, exported_durations = exact.run(None, {**feed, "noise": padded})
+            for stream_name, noise in zip(names, noises):
+                padded = np.zeros((1, hop * model.config.max_frames), dtype=np.float32)
+                padded[0, :noise.shape[1]] = noise[0].numpy()
+                feed[stream_name] = padded
+            exported, exported_durations = exact.run(None, feed)
             peak = float(np.abs(reference).max())
             rows.append({"sentence": number, "voice": name, "tokens": len(phones), "seconds": round(len(reference) / rate, 2),
                          "same_durations": bool((exported_durations == details["durations"].numpy()).all()),
@@ -101,7 +108,7 @@ def main():
             torch_times = []
             for run in range(25):
                 start = time.perf_counter()
-                model.synthesize(tokens, stress, torch.tensor([len(phones)]), torch.tensor([voice]))
+                model.synthesize(tokens, stress, torch.tensor([len(phones)]), torch.tensor([voice]), unvoiced_noise=switched)
                 if run >= 5:
                     torch_times.append(time.perf_counter() - start)
             seconds = audio.shape[1] / rate
