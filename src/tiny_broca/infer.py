@@ -18,8 +18,12 @@ def load_model(path, device="cpu", check_frontend=True):
         raise ValueError("checkpoint was trained with a different phoneme inventory/front end")
     model = TinyBroca(Config.from_dict(state["config"]))
     model.load_state_dict(state["model"], strict=True)
-    # Synthesis settings the checkpoint was trained with (absent before v1).
-    model.unvoiced_noise = bool(state.get("synthesis", {}).get("unvoiced_noise", False))
+    # Synthesis settings: the excitation the checkpoint was trained with (absent
+    # before v1) and the mixed voiced excitation it is released with (from v1.2).
+    synthesis = state.get("synthesis", {})
+    model.unvoiced_noise = bool(synthesis.get("unvoiced_noise", False))
+    if synthesis.get("voiced_noise_band"):
+        model.vocoder.mix_excitation(tuple(synthesis["voiced_noise_band"]), float(synthesis.get("pulse_dispersion", 0.0)))
     return model.to(device).eval()
 
 
