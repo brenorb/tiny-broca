@@ -228,6 +228,24 @@ class NormaliserV2Tests(unittest.TestCase):
              "o fáine túnin no páitórtche e o diplói na vércel."),
         ])
 
+    def test_named_capital_vowels_do_not_consume_natural_articles_or_conjunctions(self):
+        self.check([
+            ("Ela olhou para a sala e perguntou quem tinha chegado.",
+             "ela olhou para a sala e perguntou quem tinha chegado."),
+            ("Mostrei ao grupo a proposta.", "mostrei ao grupo a proposta."),
+            ("Leia o item a seguir.", "leia o item a seguir."),
+            ("Deixe ao lado e espere.", "deixe ao lado e espere."),
+            ("Cheguei ao portão e esperei.", "cheguei ao portão e esperei."),
+            ("Ela está na 3a série e já lê muito bem.",
+             "ela está na terceira série e já lê muito bem."),
+            ("Ele é o nerd da turma e adora física.",
+             "ele é o nérde da turma e adora física."),
+            ("Vá para a Sala E.", "vá para a sala é."),
+            ("Plano A ou plano B.", "plano á ou plano bê."),
+            ("Vitamina A e vitamina E.", "vitamina á e vitamina é."),
+            ("Letra A, letra E e letra O.", "letra á, letra é e letra ó."),
+        ])
+
     def test_y_reads_as_i(self):
         self.check([
             ("Fomos a Paraty e ao Itamaraty.", "fomos a parati e ao itamarati."),
