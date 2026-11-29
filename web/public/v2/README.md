@@ -1,7 +1,7 @@
 ---
 title: tiny-broca v2
 emoji: 🗣️
-colorFrom: orange
+colorFrom: red
 colorTo: yellow
 sdk: static
 app_file: index.html
