@@ -1,0 +1,16 @@
+{
+  "release": "v2",
+  "step": 104000,
+  "files": {
+    "model.pt": "40541a36d47597e284f7454da647030d901e34da0a036bb329c46ecd31385a99",
+    "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "requirements.txt": "c844e1d6cecd7ae4c66b3752ef23352368757b731f4afb271f526645e290f56d",
+    "pronunciation_profile.py": "ce1aa93bf5d0725cce8cc4159faf4a2984534407674cde5de9547e5dbe7cbafe",
+    "api.py": "bb7afa9a4b6e3064f6ca127b9bd39780d3b0a485ac1bf336026327f50a4ac444",
+    "runtime/tiny_broca/config.py": "01c87c198e5598963164effce7892acaf5dec38be8b627d643774e01c197ce5c",
+    "runtime/tiny_broca/__init__.py": "cf51aef08b521e3427cf29ed7e321a2196b552b36ee69ed76b1b05eb4f7d5bdb",
+    "runtime/tiny_broca/model.py": "76d29b49cc71a988ea62e3ff6cc20769b7426e26ff77a85883a7b1b80a1a032c",
+    "runtime/tiny_broca/text.py": "fbce2d656e34ec51047d7f4ab51042f1da42790a8147e7d3660211e80661ef3a",
+    "runtime/tiny_broca/infer.py": "69e95a40279e83b57a7c8da3a1ff1e227ba6030ff529fad7688063cf0429890f"
+  }
+}

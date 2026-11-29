@@ -1,4 +1,5 @@
 import argparse
+import hashlib
 import os
 from pathlib import Path
 import torch
@@ -12,6 +13,11 @@ def load_model(path, device="cpu", check_frontend=True):
     front end (same inventory, slightly different conventions): for listening
     tests of the new phonemizer before the model is retrained on it."""
     state = torch.load(path, map_location="cpu", weights_only=True)
+    required = state.get("required_local_runtime")
+    if required:
+        runtime_sha = hashlib.sha256(Path(__file__).with_name("model.py").read_bytes()).hexdigest()
+        if required.get("model_sha256") != runtime_sha:
+            raise ValueError("This checkpoint requires its bundled v2 float64 runtime. Use the v2 release api.py; the legacy v0/v1 runtime is not interchangeable.")
     if state.get("format_version") == 5:
         from .neural_tts import load_native_state
         return load_native_state(state, device, check_frontend)

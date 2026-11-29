@@ -1,0 +1,41 @@
+{
+  "batch_frames": 9000,
+  "max_batch": 32,
+  "learning_rate": 0.0003,
+  "warmup": 1000,
+  "lr_half_life": 100000.0,
+  "grad_clip": 10.0,
+  "gan_start": 8000,
+  "gan_ratio": 0.7,
+  "gan_ramp": 3000,
+  "feature_matching": 30.0,
+  "gan_scale_max": 2000.0,
+  "crop_samples": 8192,
+  "crops": 2,
+  "teacher_hold": 3000,
+  "teacher_ramp": 7000,
+  "teacher_final": 0.0,
+  "subset": null,
+  "validation_size": 52,
+  "seed": 20261113,
+  "voiced_vowel_targets": true,
+  "weights": {
+    "duration": 1.0,
+    "pause": 1.0,
+    "pitch": 2.0,
+    "pitch_spread": 2.0,
+    "voicing": 1.0,
+    "energy": 1.0,
+    "mel_head": 2.0,
+    "stft": 2.0,
+    "mel": 10.0
+  },
+  "branched_from": null,
+  "annotation": "18370af0677142149a600a788f2b5290a004460a70ec7f693cde12a91eba80c0",
+  "frontend": "21ea45190f89d73191f1e9861b5dd3bea5910023dd523d9c295c5353830222df",
+  "train_utterances": 836,
+  "datasets": [
+    "c0607438e14bceed5439d01d5b4957d055e05240f9b5efa7d1fa320e294f5eb5",
+    "d3ee5bfcdfeff02727d449385f2fd4c2c79ef820fab5e24673ab28bae2c1189f"
+  ]
+}

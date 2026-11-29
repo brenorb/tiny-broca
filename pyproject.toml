@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tiny-broca"
-version = "0.2.0"
-description = "A 4.5M-parameter two-voice English text-to-speech model trained from scratch"
+version = "2.0.0"
+description = "A 4.5M-parameter two-voice Brazilian Portuguese text-to-speech model"
 readme = "README.md"
 authors = [{ name = "Muhammed Nazeem" }]
 license = { text = "Apache-2.0" }
