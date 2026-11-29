@@ -1,6 +1,6 @@
 # tiny-broca
 
-**v2 is released:** [new voices, faithful CPU runtime and quickstart](v2/README.md) · [live demo](https://huggingface.co/spaces/brenorb/tiny-broca-v2) · [weights](https://huggingface.co/brenorb/tiny-broca-v2) · [dataset](https://huggingface.co/datasets/brenorb/tiny-broca-v2).
+**v2 is released:** [new voices, faithful CPU runtime and quickstart](v2/README.md) · [listening demo](https://huggingface.co/spaces/brenorb/tiny-broca-v2) · [weights](https://huggingface.co/brenorb/tiny-broca-v2) · [dataset](https://huggingface.co/datasets/brenorb/tiny-broca-v2).
 
 The v2 bundle includes its own float64-phase runtime. Use its `api.py` entrypoint; the legacy package/ONNX path below remains for v0/v1. Previous weights, tags and the browser demo remain available. [Evaluation and limits](docs/v2.md).
 
