@@ -1715,10 +1715,9 @@ _UNIT = re.compile(r"(?<![\w,.])([-−])?(" + _NUMBER + r")(?:,(\d+))?\s?(" +
 _TECH_NUMBER = re.compile(r"\b(\d{1,3})([A-KM-UX-Z])\b")   # 4G, 3D, 4K, seat 23C (not L, V, W: units)
 # Single capital letters standing alone (plano B, vitamina C, Raio X); vowels only after a naming word.
 _LONE_CONSONANT = re.compile(r"(?<![\w'.])([B-DF-HJ-NP-TV-Z])(?![\w'])")
-# Ignore case only in the naming word: lower-case a/e/o after sala, grupo,
-# lado, etc. are ordinary articles/conjunctions, not names of capital letters.
-_LONE_VOWEL = re.compile(r"\b((?i:plano|vitamina|letra|classe|tipo|grupo|nota|série|opção|item|bloco|setor|ala|portão|"
-                         r"fila|turma|seção|categoria|modelo|versão|lado|prédio|torre|sala))\s+([AEIOU])(?![\w'])")
+_LONE_VOWEL = re.compile(r"\b(plano|vitamina|letra|classe|tipo|grupo|nota|série|opção|item|bloco|setor|ala|portão|"
+                         r"fila|turma|seção|categoria|modelo|versão|lado|prédio|torre|sala)\s+([AEIOU])(?![\w'])",
+                         re.IGNORECASE)
 # A lone y is the letter (eixo y, f(x, y), a letra 'y'), except a lower-case y between
 # capitalised words, which is the Spanish conjunction and reads as i (Ortega y Gasset).
 _SPANISH_Y = re.compile(r"(\b[A-ZÀ-Ú][^\W\d_]*)(\s+)y(\s+)(?=[A-ZÀ-Ú])")

@@ -13,7 +13,7 @@ from tiny_broca.data import collate
 from tiny_broca.infer import load_model
 from tiny_broca.inspect import parameter_report
 from tiny_broca.losses import Discriminators
-from tiny_broca.model import SourceFilter, TinyBroca, cepstrum_response, excitation_kernels, filtered, pulse_train
+from tiny_broca.model import SourceFilter, TinyBroca, cepstrum_response, filtered, pulse_train
 from tiny_broca.train import (WEIGHTS, TrainingSystem, atomic_save, export_model, learning_rate, load_compatible, optimize_step,
                              teacher_probability)
 from helpers import SYMBOLS, sample, small_config, write_annotations
@@ -121,40 +121,6 @@ class ModelTests(unittest.TestCase):
         for speed in (0, float("nan"), 5):
             with self.assertRaises(ValueError):
                 model.synthesize(tokens, stress, lengths, torch.tensor([0, 1]), speed)
-
-    def test_mixed_excitation_splits_at_the_band_and_spreads_the_pulses(self):
-        kernels = excitation_kernels(24000, (3500, 5000), 0.0015)
-        impulse = kernels[:, 0].double().flip(-1)          # impulse responses, time zero in the middle
-        frequency = torch.tensor([500.0, 2000.0, 3000.0, 6000.0, 9000.0], dtype=torch.float64)
-        time = torch.arange(impulse.shape[-1], dtype=torch.float64) - impulse.shape[-1] // 2
-        response = impulse.to(torch.complex128) @ torch.exp(-2j * math.pi * time[:, None] * frequency / 24000)
-        keep = torch.tensor([1.0, 1.0, 1.0, 0.0, 0.0], dtype=torch.float64)
-        chirp = torch.polar(torch.ones_like(frequency), math.pi * 0.0015 * frequency ** 2 / 11000)
-        torch.testing.assert_close(response[0], keep * chirp, atol=2e-3, rtol=0)    # pulses below, with the chirp's phase
-        torch.testing.assert_close(response[1], (1 - keep).to(torch.complex128), atol=2e-3, rtol=0)   # noise above
-
-    def test_mixed_excitation_keeps_rows_apart_and_switches_off(self):
-        c = small_config()
-        model = TinyBroca(c).eval()
-        with torch.no_grad():
-            for head in (model.vocoder.harmonic, model.vocoder.noise):
-                head.weight.normal_(std=0.05)
-            model.duration.out.weight.zero_()
-            model.duration.out.bias.fill_(math.log1p(3))
-        a, b = sample(c), sample(c, voice=1)
-        tokens, stress = torch.stack((a["tokens"], b["tokens"])), torch.stack((a["stress"], b["stress"]))
-        lengths = torch.tensor([7, len(SYMBOLS)])
-        tokens[0, 7:], stress[0, 7:] = 0, 0
-        short = (tokens[:1, :7], stress[:1, :7], lengths[:1], torch.tensor([0]))
-        plain, _, _ = model.synthesize(*short, unvoiced_noise=True)
-        model.vocoder.mix_excitation((3500, 5000), 0.0015)
-        wave, samples, _ = model.synthesize(tokens, stress, lengths, torch.tensor([0, 1]), unvoiced_noise=True)
-        alone, n, _ = model.synthesize(*short, unvoiced_noise=True)
-        torch.testing.assert_close(wave[0, :int(n[0])], alone[0], atol=5e-4, rtol=1e-3)
-        self.assertEqual(float(wave[0, int(n[0]):].abs().max()), 0.0)
-        self.assertGreater(float((alone - plain).abs().max()), 1e-3)
-        model.vocoder.mix_excitation(None)
-        self.assertTrue(torch.equal(model.synthesize(*short, unvoiced_noise=True)[0], plain))
 
     def test_source_filter_is_differentiable_and_respects_lengths(self):
         c = small_config()
@@ -292,11 +258,6 @@ class ModelTests(unittest.TestCase):
             for name, value in model.state_dict().items():
                 torch.testing.assert_close(value, restored.state_dict()[name], rtol=0, atol=0)
             self.assertFalse(any("mel_head" in key or "critic" in key for key in restored.state_dict()))
-            self.assertIsNone(restored.vocoder.excitation)
-            export_model(model, path, 7, "annotation", {"unvoiced_noise": True, "voiced_noise_band": [3500, 5000], "pulse_dispersion": 0.0015})
-            mixed = load_model(path)
-            self.assertTrue(mixed.unvoiced_noise)
-            torch.testing.assert_close(mixed.vocoder.excitation, excitation_kernels(mixed.config.sample_rate, (3500, 5000), 0.0015))
             state = torch.load(path, weights_only=True)
             self.assertEqual(state["format_version"], CHECKPOINT_FORMAT)
             for change, message in (({"format_version": 3}, "byte-token"),

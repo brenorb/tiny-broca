@@ -18,7 +18,3 @@ node_modules/
 # local research data (not part of the release)
 data/
 releases/
-
-# Published browser assets are downloaded/generated, not Git source.
-web/public/v2/assets/
-web/public/v2/audio/

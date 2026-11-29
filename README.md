@@ -1,13 +1,5 @@
 # tiny-broca
 
-**v2 is released:** [new voices, faithful CPU runtime and quickstart](v2/README.md) · [listening demo](https://huggingface.co/spaces/brenorb/tiny-broca-v2) · [weights](https://huggingface.co/brenorb/tiny-broca-v2) · [dataset](https://huggingface.co/datasets/brenorb/tiny-broca-v2).
-
-[The v2 browser demo now accepts arbitrary text](https://tiny-broca-demo.pages.dev/v2/) and runs locally without a paid inference server. [Browser export and validation](v2/browser/README.md).
-
-The v2 bundle includes its own float64-phase runtime. Use its `api.py` entrypoint; the legacy package/ONNX path below remains for v0/v1. Previous weights, tags and the browser demo remain available. [Evaluation and limits](docs/v2.md).
-
----
-
 A 4.5M-parameter two-voice **Brazilian Portuguese** text-to-speech model,
 trained from scratch. One female (F1) and one male (M1) voice. 24 kHz output.
 Runs on a CPU.
@@ -57,16 +49,14 @@ label the training data).
 
 ## Versions
 
-v1.2 is the current release: the v1 model with a mixed voiced excitation
-(noise above 3.5–5 kHz and dispersed pulses), which reduces the metallic
-timbre heard on headphones; see [docs/v1.md](docs/v1.md#v12). v1.1 updated
-the front end (y read as i, and 131 new respellings for crypto, AI, tech and
-English names; see [docs/v1.md](docs/v1.md#v11)).
+v1.1 is the current release: the v1 model with an updated front end (y read
+as i, and 131 new respellings for crypto, AI, tech and English names; see
+[docs/v1.md](docs/v1.md#v11)).
 
 v1 fixes what v0 read wrongly (English loanwords, symbols, money, dates,
 acronyms) and makes unvoiced sounds from noise; on the probe suite, missed
 keywords fell from 242 to 18 of 574. See [docs/v1.md](docs/v1.md). The
-releases are tagged `v1.2`, `v1.1.1`, `v1.1`, `v1` and `v0`.
+releases are tagged `v1.1.1`, `v1.1`, `v1` and `v0`.
 
 ## Usage
 

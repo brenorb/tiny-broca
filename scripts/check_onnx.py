@@ -4,9 +4,7 @@
 
 ``--onnx`` is an export made with ``--external-noise`` so the audio can be
 compared sample by sample. ``--release`` is the normal export; it is timed and
-its audio is written for listening. Both sides use the checkpoint's synthesis
-settings (switched and mixed excitation). Native format5 exports are
-deterministic and use the normal graph for exact comparison, without external noise.
+its audio is written for listening.
 """
 
 import argparse
@@ -20,7 +18,7 @@ import onnxruntime as ort
 import soundfile as sf
 import torch
 
-from tiny_broca.export import make_exportable
+from tiny_broca.export import Exportable
 from tiny_broca.infer import load_model, match_frontend
 from tiny_broca.text import phonemize
 
@@ -57,38 +55,29 @@ def main():
     torch.set_num_threads(args.threads)
     match_frontend(args.checkpoint)
     model = load_model(args.checkpoint, "cpu")
-    native = getattr(model.config, "feature_kind", "legacy") != "legacy"
-    wrapper = make_exportable(model, external_noise=not native).eval()
+    wrapper = Exportable(model, external_noise=True).eval()
     exact = session(args.onnx, args.threads)
     args.output.mkdir(parents=True, exist_ok=True)
     rate, hop = model.config.sample_rate, model.config.hop
-    switched = getattr(model, "unvoiced_noise", False)
-    names = () if native else (("noise", "voiced_noise") if model.vocoder.excitation is not None else ("noise",))
     rows = []
     for number, text in enumerate(SENTENCES):
         phones = phonemize(text)
         for voice, name in enumerate(model.config.speakers):
             tokens, stress = torch.tensor([phones.ids]), torch.tensor([phones.stress])
-            reference, lengths, details = model.synthesize(tokens, stress, torch.tensor([len(phones)]), torch.tensor([voice]),
-                                                           voiced_vowels=getattr(model, "voiced_vowels", True), unvoiced_noise=switched)
+            reference, lengths, details = model.synthesize(tokens, stress, torch.tensor([len(phones)]), torch.tensor([voice]))
             reference = reference[0, :int(lengths[0])].numpy()
-            stream = torch.Generator().manual_seed(0)       # the streams synthesize draws for seed 0
-            noises = [torch.randn(len(reference), generator=stream)[None] for _ in names]
+            noise = torch.randn(len(reference), generator=torch.Generator().manual_seed(0))[None]
             one = lambda value: torch.tensor([value])
             with torch.no_grad():
-                rewritten, durations = wrapper(tokens, stress, torch.tensor([voice]), one(1.0), one(0.0), one(1.0), *noises)
+                rewritten, durations = wrapper(tokens, stress, torch.tensor([voice]), one(1.0), one(0.0), one(1.0), noise)
             feed = feeds(phones, voice)
-            for stream_name, noise in zip(names, noises):
-                padded = np.zeros((1, hop * model.config.max_frames), dtype=np.float32)
-                padded[0, :noise.shape[1]] = noise[0].numpy()
-                feed[stream_name] = padded
-            exported, exported_durations = exact.run(None, feed)
+            padded = np.zeros((1, hop * model.config.max_frames), dtype=np.float32)
+            padded[0, :noise.shape[1]] = noise[0].numpy()
+            exported, exported_durations = exact.run(None, {**feed, "noise": padded})
             peak = float(np.abs(reference).max())
             rows.append({"sentence": number, "voice": name, "tokens": len(phones), "seconds": round(len(reference) / rate, 2),
                          "same_durations": bool((exported_durations == details["durations"].numpy()).all()),
                          "same_length": exported.shape[1] == len(reference),
-                         "raw_peak": peak, "finite": bool(np.isfinite(reference).all() and np.isfinite(exported).all()),
-                         "onnx_snr_db": float(10*np.log10(max(float(np.sum(reference**2)),1e-30)/max(float(np.sum((exported[0]-reference)**2)),1e-30))) if exported.shape[1] == len(reference) else None,
                          "rewrite_error": float(np.abs(rewritten[0].numpy() - reference).max() / peak),
                          "onnx_error": float(np.abs(exported[0, :len(reference)] - reference).max() / peak) if exported.shape[1] == len(reference) else None})
             sf.write(args.output / f"s{number}-{name}-torch.wav", reference, rate)
@@ -112,7 +101,7 @@ def main():
             torch_times = []
             for run in range(25):
                 start = time.perf_counter()
-                model.synthesize(tokens, stress, torch.tensor([len(phones)]), torch.tensor([voice]), voiced_vowels=getattr(model, "voiced_vowels", True), unvoiced_noise=switched)
+                model.synthesize(tokens, stress, torch.tensor([len(phones)]), torch.tensor([voice]))
                 if run >= 5:
                     torch_times.append(time.perf_counter() - start)
             seconds = audio.shape[1] / rate

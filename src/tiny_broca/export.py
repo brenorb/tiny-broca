@@ -21,11 +21,6 @@ Inputs
 Outputs
     audio        float32 [1, samples]
     durations    int64 [1, N]   frames per token (``hop`` samples each)
-
-The graph draws its own noise. ``--external-noise`` exports a graph that takes
-it as inputs instead, for exact comparisons: ``noise`` and, for a checkpoint
-with the mixed voiced excitation (v1.2), ``voiced_noise``, both float32
-[1, >= samples].
 """
 
 import argparse
@@ -138,10 +133,9 @@ class Exportable(nn.Module):
         wave = core + (harmonics - whole) * torch.cos((whole + 1) * theta)
         return wave * torch.sqrt(2.0 / harmonics)
 
-    def _vocoder(self, hidden, f0, total, noise, voiced=None, voiced_noise=None):
+    def _vocoder(self, hidden, f0, total, noise, voiced=None):
         c = self.model.config
         v = self.model.vocoder
-        excitation = v.excitation
         last = total - 1
         # Harmonic branch.
         h = v.harmonic(hidden)
@@ -168,13 +162,6 @@ class Exportable(nn.Module):
             noise = torch.randn_like(pulses)
         else:
             noise = noise.index_select(1, torch.arange(c.hop * total, device=hidden.device))
-        if excitation is not None:
-            # Mixed voiced excitation (SourceFilter.mix_excitation): dispersed pulses below the crossover, noise above.
-            if voiced_noise is None:
-                voiced_noise = torch.randn_like(pulses)
-            else:
-                voiced_noise = voiced_noise.index_select(1, torch.arange(c.hop * total, device=hidden.device))
-            pulses = F.conv1d(torch.stack((pulses, voiced_noise), dim=1), excitation, padding=excitation.shape[-1] // 2, groups=2).sum(1)
         if voiced is not None:
             # Noise instead of pulses in unvoiced frames (SourceFilter's voicing switch).
             knots = torch.cat((voiced, voiced[:, -1:]), dim=1)
@@ -183,7 +170,7 @@ class Exportable(nn.Module):
         return (self._filter(pulses, harmonic_real, harmonic_imaginary, "synth", c.synth_fft, c.synth_hop)
                 + self._filter(noise, noise_real, noise_imaginary, "noise", c.noise_fft, c.noise_hop))
 
-    def forward(self, tokens, stress, voice, speed, pitch_shift, pitch_range, noise=None, voiced_noise=None):
+    def forward(self, tokens, stress, voice, speed, pitch_shift, pitch_range, noise=None):
         m = self.model
         c = m.config
         token_mask = torch.ones_like(tokens, dtype=torch.bool)
@@ -209,8 +196,7 @@ class Exportable(nn.Module):
         prosody_hidden = m.prosody_stack(expanded, frame_mask)
         prosody = m.prosody_head(prosody_hidden)
         vowel = m.vowel_tokens[tokens].gather(1, index)
-        voicing = (torch.where(vowel, prosody[..., 1].clamp_min(2.0), prosody[..., 1])
-                   if getattr(m, "voiced_vowels", True) else prosody[..., 1])
+        voicing = torch.where(vowel, prosody[..., 1].clamp_min(2.0), prosody[..., 1])
         voiced = (voicing > 0).to(prosody.dtype)
         mean = (prosody[..., 0] * voiced).sum(1, keepdim=True) / voiced.sum(1, keepdim=True).clamp_min(1)
         pitch = mean + (prosody[..., 0] - mean) * pitch_range
@@ -218,7 +204,7 @@ class Exportable(nn.Module):
         acoustic = m.acoustic_stack(prosody_hidden + m.prosody_projection(condition), frame_mask)
         f0 = (c.pitch_reference_hz * torch.exp(pitch + pitch_shift)).clamp(c.f0_min, c.f0_max)
         switch = voiced if getattr(m, "unvoiced_noise", False) else None
-        return self._vocoder(acoustic, f0, total, noise, switch, voiced_noise), durations
+        return self._vocoder(acoustic, f0, total, noise, switch), durations
 
 
 def example_inputs(length=24):
@@ -227,26 +213,15 @@ def example_inputs(length=24):
     return tokens, torch.zeros_like(tokens), torch.tensor([0]), one(1.0), one(0.0), one(1.0)
 
 
-def make_exportable(model, external_noise=False):
-    from .neural_tts import NativeTinyBroca, NativeExportable
-    if isinstance(model, NativeTinyBroca):
-        if external_noise:
-            raise ValueError("native synthesis is deterministic; external noise is source-filter only")
-        return NativeExportable(model)
-    return Exportable(model, external_noise)
-
-
 def export(model, path, external_noise=False, opset=17):
-    wrapper = make_exportable(model, external_noise).eval()
+    wrapper = Exportable(model, external_noise).eval()
     inputs = example_inputs()
     names = list(INPUTS)
     axes = {"tokens": {1: "tokens"}, "stress": {1: "tokens"}, "audio": {1: "samples"}, "durations": {1: "tokens"}}
     if external_noise:
-        streams = ("noise", "voiced_noise") if model.vocoder.excitation is not None else ("noise",)
-        for name in streams:
-            inputs = (*inputs, torch.randn(1, model.config.hop * model.config.max_frames))
-            names.append(name)
-            axes[name] = {1: "noise_samples"}
+        inputs = (*inputs, torch.randn(1, model.config.hop * model.config.max_frames))
+        names.append("noise")
+        axes["noise"] = {1: "noise_samples"}
     with torch.no_grad():
         torch.onnx.export(wrapper, inputs, str(path), input_names=names, output_names=list(OUTPUTS), dynamic_axes=axes,
                           opset_version=opset, do_constant_folding=True, dynamo=False)
@@ -256,23 +231,17 @@ def export(model, path, external_noise=False, opset=17):
 def metadata(model, checkpoint):
     c = model.config
     state = torch.load(checkpoint, map_location="cpu", weights_only=True)
-    result = {"sample_rate": c.sample_rate, "hop": c.hop, "voices": list(c.speakers), "symbols": list(SYMBOLS),
-            "max_tokens": c.max_tokens, "max_frames": c.max_frames, "step": state.get("step"), "synthesis": state.get("synthesis", {}),
+    return {"sample_rate": c.sample_rate, "hop": c.hop, "voices": list(c.speakers), "symbols": list(SYMBOLS),
+            "max_tokens": c.max_tokens, "max_frames": c.max_frames, "step": state.get("step"),
             "frontend": frontend_identity().get("phonemizer", "espeak"), "frontend_fingerprint": frontend_fingerprint(),
             "inputs": list(INPUTS), "outputs": list(OUTPUTS)}
-    if state.get("format_version") == 5:
-        result.update(architecture="native-harmonic-neural", feature_kind=c.feature_kind,
-                      frontend=frontend_identity().get("name", "pt"),
-                      parameters=sum(p.numel() for p in model.parameters()),
-                      provenance=state.get("provenance", {}))
-    return result
 
 
 def main():
     parser = argparse.ArgumentParser(description="Export a tiny-broca inference checkpoint to ONNX")
     parser.add_argument("--checkpoint", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--external-noise", action="store_true", help="Source-filter models only: take noise as an input for exact comparisons")
+    parser.add_argument("--external-noise", action="store_true", help="Take the noise signal as an input (for exact comparisons)")
     parser.add_argument("--opset", type=int, default=17)
     args = parser.parse_args()
     match_frontend(args.checkpoint)

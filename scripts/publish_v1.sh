@@ -73,7 +73,7 @@ cp LICENSE "$MK/LICENSE.md"
 find "$STAGE" -type f | sed "s|$STAGE/||" | sort
 
 echo "== check the commit plan"
-"$PY" scripts/publish_hf.py --release v1 --dataset "$DS" --model "$MK" --dry-run
+"$PY" scripts/publish_hf.py --dataset "$DS" --model "$MK" --dry-run
 if [ "$DRY" = "--dry-run" ]; then
   echo "dry run: nothing uploaded"
   exit 0
@@ -83,7 +83,7 @@ echo "== GitHub: the commits as they are"
 git push origin main
 
 echo "== Hugging Face: one commit per change"
-"$PY" scripts/publish_hf.py --release v1 --dataset "$DS" --model "$MK"
+"$PY" scripts/publish_hf.py --dataset "$DS" --model "$MK"
 
 echo "== tag v1 on GitHub"
 git rev-parse -q --verify refs/tags/v1 >/dev/null || git tag -a v1 -m "tiny-broca v1"

@@ -31,23 +31,6 @@ speech.
 | Pretrained weights in the model | None |
 | License | Apache-2.0 |
 
-## v1.2
-
-v1.2 changes only the synthesis. The weights are v1's and the front end is
-v1.1.1's.
-
-- On headphones both voices sounded metallic, M1 more than F1: the pulse
-  train stayed harmonic up to 11 kHz, with every harmonic in phase. The voiced
-  excitation is now mixed: above 3.5–5 kHz the pulses fade into noise, and an
-  all-pass chirp spreads each pulse (up to 1.5 ms at 11 kHz), as in the MELP
-  vocoder. Both voices improved; M1 is still the weaker one.
-- The settings are in `tiny-broca.pt` and `config.json` (`synthesis`). The
-  ONNX model applies them and draws the extra noise itself, so its inputs do
-  not change; it runs about 10% slower.
-- Intelligibility does not change: on the probe suite v1.2 misses the same
-  16 of 574 keywords as v1 with its final front end (v1's 18 below include the
-  two "CEO" clips, fixed before release), and the word error stays at 2.5%.
-
 ## v1.1
 
 v1.1 changes only the front end. The weights and the ONNX model are v1's.
@@ -79,9 +62,9 @@ The v0 release is tagged `v0` in this repository. Details:
 
 | File | Contents |
 |---|---|
-| `tiny-broca.pt` | PyTorch weights, float32, and the synthesis settings |
+| `tiny-broca.pt` | PyTorch weights, float32 |
 | `onnx/model.onnx` | ONNX export, float32, opset 17 |
-| `config.json` | Released settings: the model block (sample rate, windows, voices, vocabulary size) plus the synthesis settings, the phonemiser identity, letter vocabulary, and ONNX inputs/outputs that the web demo reads |
+| `config.json` | Released settings: the model block (sample rate, windows, voices, vocabulary size) plus the phonemiser identity, letter vocabulary, and ONNX inputs/outputs that the web demo reads |
 | `text.py` | The front end module (version 2), verbatim (the web demo runs it in the browser) |
 | `samples/` | The audio on this page |
 
@@ -180,9 +163,7 @@ embeddings.
 The waveform is produced by a source-filter synthesizer instead of a neural
 vocoder. A band-limited pulse train at the predicted pitch and a noise signal
 are each shaped by a time-varying filter, whose cepstrum the network predicts
-once per frame (256 samples, 10.7 ms). This part has 25,862 parameters. From
-v1.2 the voiced excitation is mixed before the filter: above 3.5–5 kHz the
-pulses give way to noise, and a fixed all-pass chirp spreads each pulse.
+once per frame (256 samples, 10.7 ms). This part has 25,862 parameters.
 
 | Component | Parameters |
 |---|---:|
@@ -252,8 +233,7 @@ clips v1 has 2.1%; the teacher's own recordings of the same sentences have
 ## Limitations
 
 - Brazilian Portuguese only, two fixed voices, no voice cloning.
-- The voice is clear but can sound slightly synthetic, and a little buzzy on
-  headphones, M1 more than F1.
+- The voice is clear but can sound slightly synthetic.
 - The same text is always read the same way. There is no sampling of prosody.
 - Very long number strings (a dozen or more words) are read a little faster
   than the training data; the duration predictor compresses them slightly.

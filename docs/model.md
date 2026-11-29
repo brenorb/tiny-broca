@@ -29,10 +29,6 @@ The waveform is produced by a source-filter synthesizer instead of a neural
 vocoder. A band-limited pulse train at the predicted pitch and a noise signal
 are each shaped by a time-varying filter, whose cepstrum the network predicts
 once per frame (hop 256 samples, 10.7 ms). This part has 25,862 parameters.
-From v1.2 the voiced excitation is mixed before the filter: above 3.5–5 kHz
-the pulses give way to noise, and a fixed all-pass chirp spreads each pulse
-(`excitation_kernels` in `model.py`; a synthesis setting, so training is
-unchanged).
 
 | Component | Parameters |
 |---|---:|

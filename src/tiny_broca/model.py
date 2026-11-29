@@ -160,30 +160,6 @@ def cepstrum_response(causal, anticausal, fft):
     return torch.polar(torch.exp(spectrum.real.clamp(-14, 6)), spectrum.imag)
 
 
-def excitation_kernels(sample_rate, band, dispersion, taps=127, resolution=8192):
-    """FIR kernels [2, 1, taps] that mix the voiced excitation, for ``F.conv1d``
-    with ``padding=taps // 2`` and ``groups=2``.
-
-    The first keeps the pulse train below ``band`` (Hz: a raised-cosine
-    crossover from its first value to its second) and spreads each pulse with an
-    all-pass chirp that shifts every frequency in time in proportion to it, by
-    ``dispersion`` seconds at 11 kHz. The second keeps a noise signal above the
-    band. A recorded voice is noisy above a few kHz and its harmonics are not in
-    phase; zero-phase pulses that stay harmonic up to 11 kHz are heard as a
-    metallic buzz, plainly on headphones (the mixed excitation and the pulse
-    dispersion filter of the MELP vocoder answer the same buzz). Both responses
-    are smooth, so 127 taps without a window follow them closely: -69 dB from
-    the exact spectral product for the v1.2 settings.
-    """
-    frequency = torch.fft.rfftfreq(resolution, 1 / sample_rate, dtype=torch.float64)
-    low, high = band
-    keep = 0.5 - 0.5 * torch.cos(math.pi * torch.clamp((high - frequency) / (high - low), 0, 1))
-    chirp = torch.polar(torch.ones_like(frequency), math.pi * dispersion * frequency ** 2 / 11000.0)
-    responses = torch.stack((keep * chirp, (1 - keep).to(torch.complex128)))
-    kernels = torch.fft.irfft(responses, n=resolution, dim=-1).roll(taps // 2, dims=-1)[..., :taps]
-    return kernels.flip(-1)[:, None].float().contiguous()   # conv1d correlates; flipped, it convolves
-
-
 class SourceFilter(nn.Module):
     """Harmonic-plus-noise synthesis controlled per frame by two linear heads."""
 
@@ -208,13 +184,6 @@ class SourceFilter(nn.Module):
         self.register_buffer("noise_lifter", lifter(c.noise_cep, 0), persistent=False)
         self.register_buffer("synth_window", torch.hann_window(c.synth_fft), persistent=False)
         self.register_buffer("noise_window", torch.hann_window(c.noise_fft), persistent=False)
-        self.register_buffer("excitation", None, persistent=False)
-
-    def mix_excitation(self, band=None, dispersion=0.0):
-        """Mix the voiced excitation with ``excitation_kernels`` (a synthesis
-        setting of a release; training never sets it). ``band=None`` restores
-        the plain pulse train."""
-        self.excitation = None if band is None else excitation_kernels(self.config.sample_rate, band, dispersion).to(self.synth_window.device)
 
     @staticmethod
     def _take(values, index):
@@ -233,14 +202,12 @@ class SourceFilter(nn.Module):
         # then the same whether it stands alone or is padded inside a batch.
         return filtered(F.pad(source, (0, fft // 2)), response, fft, hop, window)[:, :source.shape[-1]]
 
-    def forward(self, hidden, f0, lengths, noise=None, phase=None, voicing=None, voiced_noise=None):
+    def forward(self, hidden, f0, lengths, noise=None, phase=None, voicing=None):
         """``voicing`` [B, T] in 0..1 switches the harmonic branch's excitation:
         pulses where the frame is voiced, the (unit-power) noise signal where it
         is not, so both branches shape noise there. Without it the pulse train
         never stops, and unvoiced sounds (s, x, f, ch) are built out of pulses,
-        which is heard as a buzz. ``voiced_noise`` is the noise that takes over
-        above the crossover when the excitation is mixed (``mix_excitation``);
-        it is independent of ``noise``, which the noise branch shapes."""
+        which is heard as a buzz."""
         c = self.config
         frames = hidden.shape[1]
         samples = frames * c.hop
@@ -269,12 +236,6 @@ class SourceFilter(nn.Module):
             pulses = pulse_train(f0, c.sample_rate, c.hop, c.harmonic_limit, phase) * audible
             if noise is None:
                 noise = torch.randn(hidden.shape[0], samples, device=hidden.device)
-            if self.excitation is not None:
-                if voiced_noise is None:
-                    voiced_noise = torch.randn(hidden.shape[0], samples, device=hidden.device)
-                taps = self.excitation.shape[-1]
-                pulses = F.conv1d(torch.stack((pulses, voiced_noise * audible), dim=1), self.excitation,
-                                  padding=taps // 2, groups=2).sum(1) * audible
             if voicing is not None:
                 v = voicing.float().gather(1, torch.minimum(torch.arange(frames, device=voicing.device)[None], last))
                 v = torch.cat((v, v[:, -1:]), dim=1)
@@ -417,18 +378,12 @@ class TinyBroca(nn.Module):
         prosody = self.widen_pitch(prosody, frame_mask, pitch_range)
         acoustic = self.decode(prosody_hidden, self.hard_prosody(prosody), frame_mask)
         # One noise stream per row, drawn at the row's own length, so batching or
-        # padding never changes a row's audio. The mixed excitation's noise is
-        # the next stretch of the same stream.
-        streams = [torch.Generator().manual_seed(seed + row) for row in range(len(frame_lengths))]
-
-        def draw():
-            return nn.utils.rnn.pad_sequence([torch.randn(int(n) * self.config.hop, generator=stream)
-                                              for stream, n in zip(streams, frame_lengths)], batch_first=True).to(hidden.device)
-        noise = draw()
-        voiced_noise = draw() if self.vocoder.excitation is not None else None
+        # padding never changes a row's audio.
+        noise = nn.utils.rnn.pad_sequence([torch.randn(int(n) * self.config.hop, generator=torch.Generator().manual_seed(seed + row))
+                                           for row, n in enumerate(frame_lengths)], batch_first=True)
         pitch = prosody[..., 0] + pitch_shift
         if pitch_jitter > 0:
             pitch = pitch + self.pitch_wobble(pitch.shape, pitch_jitter, seed, pitch.device)
         voicing = (prosody[..., 1] > 0).to(acoustic.dtype) if unvoiced_noise else None
-        wave = self.vocoder(acoustic, self.frequency(pitch), frame_lengths, noise=noise, voicing=voicing, voiced_noise=voiced_noise)
+        wave = self.vocoder(acoustic, self.frequency(pitch), frame_lengths, noise=noise.to(hidden.device), voicing=voicing)
         return wave, frame_lengths * self.config.hop, {"durations": durations, "prosody": prosody, "frame_mask": frame_mask}
